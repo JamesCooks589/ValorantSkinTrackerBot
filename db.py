@@ -1,10 +1,14 @@
 """SQLite storage for the skin tracker."""
 
+import os
 import sqlite3
 from datetime import date
 from pathlib import Path
 
-DB_FILE = Path(__file__).with_name("tracker.db")
+# On Railway set DATA_DIR to your volume's mount path (e.g. /data) so the database survives redeploys
+DATA_DIR = Path(os.getenv("DATA_DIR", Path(__file__).parent))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+DB_FILE = DATA_DIR / "tracker.db"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS stores (

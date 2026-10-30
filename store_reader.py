@@ -19,6 +19,7 @@ Usage:
 
 import argparse
 import json
+import os
 import re
 import sys
 import warnings
@@ -33,7 +34,9 @@ import requests
 from rapidfuzz import fuzz, process
 
 SKINS_URL = "https://valorant-api.com/v1/weapons/skins"
-CACHE_FILE = Path(__file__).with_name("skins_cache.json")
+DATA_DIR = Path(os.getenv("DATA_DIR", Path(__file__).parent))   # set to the volume path on Railway
+CACHE_FILE = DATA_DIR / "skins_cache.json"
+MODEL_DIR = DATA_DIR / "easyocr_models"
 MATCH_THRESHOLD = 85          # minimum fuzzy score (0-100) to accept a skin name
 PRICE_RE = re.compile(r"^(\d{1,2}[,.\s]?)?\d{3}$")   # 875, 1,275, 3 550, 1.775 ...
 
@@ -55,6 +58,7 @@ def load_skins(refresh=False):
         if not name or name.startswith("Standard ") or "Random Favorite" in name:
             continue
         skins[name.upper()] = name
+    CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
     CACHE_FILE.write_text(json.dumps(skins, indent=1), encoding="utf-8")
     print(f"Cached {len(skins)} skins to {CACHE_FILE.name}")
     return skins
@@ -118,7 +122,9 @@ def load_image(source):
 
 
 def make_reader(gpu=False):
-    return easyocr.Reader(["en"], gpu=gpu, verbose=False)
+    # Keep the model with the other data so it's only downloaded once (survives redeploys on a volume)
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    return easyocr.Reader(["en"], gpu=gpu, verbose=False, model_storage_directory=str(MODEL_DIR))
 
 
 def ocr_boxes(source, reader=None):
