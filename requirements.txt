@@ -1,0 +1,7 @@
+discord.py>=2.4
+python-dotenv
+easyocr
+opencv-python
+rapidfuzz
+requests
+numpy
