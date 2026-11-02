@@ -2,19 +2,21 @@
 Read a Valorant daily store screenshot and identify the 4 skins.
 
 Pipeline:
-  1. OCR the image with EasyOCR
+  1. OCR the image (RapidOCR by default, EasyOCR optional)
   2. Merge words that sit next to each other on the same line
   3. Find prices (e.g. "1,775") and pair each with the text just to its left
   4. Fuzzy-match that text against the real skin list from valorant-api.com
   5. Keep the row that has exactly 4 name+price pairs = the daily store
 
 Setup:
-    pip install easyocr opencv-python rapidfuzz requests
+    pip install -r requirements.txt
 
 Usage:
     python store_reader.py screenshot.png
     python store_reader.py screenshot.png --debug      # show every OCR line and how it was handled
     python store_reader.py screenshot.png --refresh    # re-download the skin list
+
+    Compare engines (PowerShell):  $env:OCR_ENGINE="easyocr"; python store_reader.py screenshot.png
 """
 
 import argparse
@@ -22,13 +24,9 @@ import json
 import os
 import re
 import sys
-import warnings
 from pathlib import Path
 
-warnings.filterwarnings("ignore", category=UserWarning, module="torch")  # harmless PyTorch noise on CPU
-
 import cv2
-import easyocr
 import numpy as np
 import requests
 from rapidfuzz import fuzz, process
@@ -37,6 +35,7 @@ SKINS_URL = "https://valorant-api.com/v1/weapons/skins"
 DATA_DIR = Path(os.getenv("DATA_DIR", Path(__file__).parent))   # set to the volume path on Railway
 CACHE_FILE = DATA_DIR / "skins_cache.json"
 MODEL_DIR = DATA_DIR / "easyocr_models"
+OCR_ENGINE = os.getenv("OCR_ENGINE", "rapidocr").lower()   # "rapidocr" (light) or "easyocr"
 MATCH_THRESHOLD = 85          # minimum fuzzy score (0-100) to accept a skin name
 PRICE_RE = re.compile(r"^(\d{1,2}[,.\s]?)?\d{3}$")   # 875, 1,275, 3 550, 1.775 ...
 
@@ -121,10 +120,41 @@ def load_image(source):
     return image
 
 
+class RapidReader:
+    """RapidOCR wrapped to look like EasyOCR's readtext(): [(box, text, conf), ...].
+
+    Works with both the newer `rapidocr` package and the older `rapidocr_onnxruntime`.
+    """
+
+    def __init__(self):
+        try:
+            from rapidocr import RapidOCR          # newer package (supports recent Python)
+            self.new_api = True
+        except ImportError:
+            from rapidocr_onnxruntime import RapidOCR   # older package
+            self.new_api = False
+        self.engine = RapidOCR()
+
+    def readtext(self, image):
+        if self.new_api:
+            out = self.engine(image)
+            if out is None or getattr(out, "boxes", None) is None or getattr(out, "txts", None) is None:
+                return []
+            return [(box.tolist() if hasattr(box, "tolist") else box, text, float(score))
+                    for box, text, score in zip(out.boxes, out.txts, out.scores)]
+        result, _ = self.engine(image)
+        return [(box, text, float(score)) for box, text, score in (result or [])]
+
+
 def make_reader(gpu=False):
-    # Keep the model with the other data so it's only downloaded once (survives redeploys on a volume)
-    MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    return easyocr.Reader(["en"], gpu=gpu, verbose=False, model_storage_directory=str(MODEL_DIR))
+    """OCR_ENGINE=rapidocr (default, light: ~300 MB RAM) or easyocr (heavier: ~1.5 GB RAM)."""
+    if OCR_ENGINE == "easyocr":
+        import warnings
+        warnings.filterwarnings("ignore", category=UserWarning, module="torch")
+        import easyocr
+        MODEL_DIR.mkdir(parents=True, exist_ok=True)
+        return easyocr.Reader(["en"], gpu=gpu, verbose=False, model_storage_directory=str(MODEL_DIR))
+    return RapidReader()
 
 
 def ocr_boxes(source, reader=None):

@@ -1,12 +1,11 @@
-# CPU-only PyTorch: much smaller install, and Railway has no GPU anyway
---extra-index-url https://download.pytorch.org/whl/cpu
-torch
-torchvision
-
 discord.py>=2.4
 python-dotenv
-easyocr
-opencv-python-headless   # headless = no desktop graphics libraries needed (works on servers)
+rapidocr          # light OCR engine (default), runs on ONNX Runtime instead of PyTorch
+onnxruntime
+opencv-python-headless
 rapidfuzz
 requests
 numpy
+
+# Optional heavier engine (~1.5 GB RAM). Only needed if you set OCR_ENGINE=easyocr:
+#   pip install easyocr
